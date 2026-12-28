@@ -1,0 +1,41 @@
+name: ops-ci
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ops-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 構文チェック
+        run: python3 scripts/validate.py
+      - name: 秘密情報・個人情報の検査
+        run: python3 scripts/check_sensitive.py --history
+      - name: ワークフロー構文チェック
+        run: |
+          python3 -m pip install --disable-pip-version-check PyYAML==6.0.2
+          python3 scripts/check_workflows.py
+      - name: テスト
+        run: python3 -m unittest discover -s tests -v
+      - name: 通信なしのドライラン
+        run: python3 scripts/run_pdca.py --mode dry-run --task all

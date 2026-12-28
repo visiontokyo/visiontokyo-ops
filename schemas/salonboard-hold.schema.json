@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SALON BOARD引き継ぎ監視用データ",
+  "description": "制限された実行環境内だけで扱う。GitHubや共有シートへ実データを保存しない。",
+  "type": "object",
+  "required": [
+    "status",
+    "stylist",
+    "start",
+    "name_kana",
+    "tel",
+    "coupon_name"
+  ],
+  "properties": {
+    "status": {
+      "type": "string"
+    },
+    "stylist": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "start": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "name_kana": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "tel": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "coupon_name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "missing_phone": {
+      "type": "boolean"
+    },
+    "missing_name": {
+      "type": "boolean"
+    },
+    "missing_coupon": {
+      "type": "boolean"
+    },
+    "ready_for_salonboard": {
+      "type": "boolean"
+    }
+  }
+}
