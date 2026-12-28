@@ -1,0 +1,133 @@
+name: ops-scheduled-pdca
+
+on:
+  schedule:
+    # 毎朝 08:10 JST
+    - cron: "10 23 * * *"
+    # 毎週月曜 09:00 JST：週次判定と改善案
+    - cron: "0 0 * * 1"
+    # 毎日 12:00 JST、16:00 JST の監視
+    - cron: "0 3 * * *"
+    - cron: "0 7 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 実行モード（既定は外部通信なし）
+        required: true
+        default: dry-run
+        type: choice
+        options:
+          - dry-run
+          - test-capi
+          - live
+      task:
+        description: 実行する処理
+        required: true
+        default: all
+        type: choice
+        options:
+          - all
+          - morning
+          - monitor
+          - weekly
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ops-scheduled-pdca
+  cancel-in-progress: false
+
+env:
+  TZ: Asia/Tokyo
+  RUN_MODE: ${{ github.event_name == 'schedule' && (vars.SCHEDULED_PDCA_MODE || 'dry-run') || inputs.mode || 'dry-run' }}
+  RUN_TASK: ${{ github.event_name == 'schedule' && (github.event.schedule == '10 23 * * *' && 'morning' || github.event.schedule == '0 0 * * 1' && 'weekly' || 'monitor') || inputs.task || 'all' }}
+
+jobs:
+  dry-run:
+    name: dry-run
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.mode == 'dry-run') ||
+      (github.event_name == 'schedule' && vars.ENABLE_SCHEDULED_PDCA == 'true' &&
+       (vars.SCHEDULED_PDCA_MODE == '' || vars.SCHEDULED_PDCA_MODE == 'dry-run'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 検査
+        run: |
+          python3 scripts/validate.py
+          python3 scripts/check_sensitive.py
+      - name: 架空データでドライラン
+        run: python3 scripts/run_pdca.py --mode dry-run --task "$RUN_TASK"
+
+  test-capi:
+    name: test-capi
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.mode == 'test-capi' &&
+      github.ref == 'refs/heads/main' && vars.ENABLE_CAPI_TEST == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: capi-test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 架空データのみMetaテストイベントへ送信
+        env:
+          ENABLE_CAPI_TEST: ${{ vars.ENABLE_CAPI_TEST }}
+          META_GRAPH_API_VERSION: ${{ vars.META_GRAPH_API_VERSION }}
+          META_PIXEL_ID: ${{ secrets.META_PIXEL_ID }}
+          META_LINE_CAPI_TEST_TOKEN: ${{ secrets.META_LINE_CAPI_TEST_TOKEN }}
+          VT_LINE_CAPI_TEST_EVENT_CODE: ${{ secrets.VT_LINE_CAPI_TEST_EVENT_CODE }}
+        run: python3 scripts/run_pdca.py --mode test-capi
+
+  live:
+    name: live
+    if: >-
+      github.ref == 'refs/heads/main' && vars.ENABLE_LIVE_PDCA == 'true' &&
+      ((github.event_name == 'workflow_dispatch' && inputs.mode == 'live') ||
+       (github.event_name == 'schedule' && vars.ENABLE_SCHEDULED_PDCA == 'true' &&
+        vars.SCHEDULED_PDCA_MODE == 'live'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: automation
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 検査
+        run: |
+          python3 scripts/validate.py
+          python3 scripts/check_sensitive.py
+      - name: データ蓄積・CAPI・予約監視
+        env:
+          ENABLE_LIVE_PDCA: ${{ vars.ENABLE_LIVE_PDCA }}
+          ENABLE_EXTERNAL_ALERTS: ${{ vars.ENABLE_EXTERNAL_ALERTS }}
+          META_GRAPH_API_VERSION: ${{ vars.META_GRAPH_API_VERSION }}
+          META_ADS_TOKEN: ${{ secrets.META_ADS_TOKEN }}
+          META_AD_ACCOUNT_ID: ${{ secrets.META_AD_ACCOUNT_ID }}
+          META_PIXEL_ID: ${{ secrets.META_PIXEL_ID }}
+          GOOGLE_LP_SPREADSHEET_ID: ${{ secrets.GOOGLE_LP_SPREADSHEET_ID }}
+          GOOGLE_DRIVE_FOLDER_ID: ${{ secrets.GOOGLE_DRIVE_FOLDER_ID }}
+          LINE_HARNESS_BASE_URL: ${{ secrets.LINE_HARNESS_BASE_URL }}
+          SALONBOARD_MONITOR_URL: ${{ secrets.SALONBOARD_MONITOR_URL }}
+          FP_CORE_PROJECT_CODE: ${{ secrets.FP_CORE_PROJECT_CODE }}
+          FP_CORE_ENDPOINT: ${{ secrets.FP_CORE_ENDPOINT }}
+          META_CAPI_TOKEN: ${{ secrets.META_CAPI_TOKEN }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          LINE_HARNESS_MONITOR_KEY: ${{ secrets.LINE_HARNESS_MONITOR_KEY }}
+          FP_CORE_PROJECT_KEY: ${{ secrets.FP_CORE_PROJECT_KEY }}
+          OWNER_AI_ALERT_WEBHOOK_URL: ${{ secrets.OWNER_AI_ALERT_WEBHOOK_URL }}
+        run: python3 scripts/run_pdca.py --mode live --task "$RUN_TASK"
